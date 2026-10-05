@@ -29,12 +29,9 @@
       }
 
       .grid {
-        display: block;
         height: 100vh;
         overflow-y: auto;
         scroll-snap-type: y mandatory;
-        padding: 0;
-        margin: 0;
       }
 
       .item {
@@ -67,7 +64,6 @@
         color: inherit;
         text-decoration: none;
       }
-
     </style>
   </head>
   <body>
@@ -78,13 +74,15 @@
         const LOAD_RADIUS = 2;
         const KEEP_RADIUS = 5;
         const VISIBILITY_RATIO = 0.6;
+        // intersectionRatio can be reported slightly below the threshold that
+        // fired (e.g. 0.599 for 0.6), so allow a small margin.
+        const VISIBILITY_TOLERANCE = 0.01;
         const OBSERVER_THRESHOLDS = [0, VISIBILITY_RATIO, 1];
 
         // State
         let items = Array.from(document.querySelectorAll(".item"));
         let itemMeta = items.map(buildItemMeta);
         let itemIndexMap = new WeakMap();
-        let currentItem = items[0] || null;
         let currentIndex = 0;
         let navigationHistory = [];
         let randomPool = createIndexPool(items.length);
@@ -108,11 +106,8 @@
         // Lazy loading helpers
         // -----------------------------------------------------------------
         function buildItemMeta(item) {
-          const filename = item.getAttribute("data-filename") || "";
-          const sep = Math.max(
-            filename.lastIndexOf("/"),
-            filename.lastIndexOf("\\"),
-          );
+          const filename = item.getAttribute("data-filename");
+          const sep = filename.lastIndexOf("/");
           return {
             media: item.querySelector("img, video"),
             video: item.querySelector("video"),
@@ -152,11 +147,6 @@
         }
 
         function updateMediaWindow(centerIndex) {
-          if (items.length === 0) {
-            resetMediaWindow();
-            return;
-          }
-
           const loadStart = Math.max(0, centerIndex - LOAD_RADIUS);
           const loadEnd = Math.min(items.length - 1, centerIndex + LOAD_RADIUS);
           const keepStart = Math.max(0, centerIndex - KEEP_RADIUS);
@@ -186,10 +176,6 @@
         // -----------------------------------------------------------------
         // Core state helpers
         // -----------------------------------------------------------------
-        function isValidIndex(index) {
-          return index >= 0 && index < items.length;
-        }
-
         function createIndexPool(length) {
           return [...Array(length).keys()];
         }
@@ -209,15 +195,6 @@
 
         function getItemIndex(item) {
           return itemIndexMap.get(item) ?? -1;
-        }
-
-        function setCurrentByIndex(index) {
-          if (!isValidIndex(index)) {
-            return;
-          }
-
-          currentIndex = index;
-          currentItem = items[index];
         }
 
         function applyVideoMuteState(video, isCurrentItem) {
@@ -240,7 +217,7 @@
         }
 
         function pathAt(index) {
-          return isValidIndex(index) ? itemMeta[index].path : "";
+          return itemMeta[index].path;
         }
 
         // -----------------------------------------------------------------
@@ -249,19 +226,20 @@
         function handleIntersections(entries) {
           entries.forEach((entry) => {
             const index = getItemIndex(entry.target);
+            // Entries queued before a delete can still arrive for the removed
+            // item.
             if (index === -1) {
               return;
             }
 
             const { video } = itemMeta[index];
             const isVisible =
-              entry.isIntersecting &&
-              entry.intersectionRatio > VISIBILITY_RATIO - 0.01;
+              entry.intersectionRatio > VISIBILITY_RATIO - VISIBILITY_TOLERANCE;
 
             if (isVisible) {
               if (index !== currentIndex) {
                 const previousIndex = currentIndex;
-                setCurrentByIndex(index);
+                currentIndex = index;
                 updateMediaWindow(currentIndex);
 
                 const previousVideo = itemMeta[previousIndex]?.video;
@@ -286,10 +264,6 @@
         // Navigation
         // -----------------------------------------------------------------
         function navigateToIndex(targetIndex, addToHistory = true) {
-          if (!isValidIndex(targetIndex)) {
-            return;
-          }
-
           if (addToHistory && currentIndex !== targetIndex) {
             navigationHistory.push(currentIndex);
           }
@@ -302,29 +276,17 @@
         }
 
         function navigateToNext() {
-          if (items.length === 0) {
-            return;
-          }
-
           const nextIndex = (currentIndex + 1) % items.length;
           navigateToIndex(nextIndex);
         }
 
         function navigateToPrevious() {
-          if (items.length === 0) {
-            return;
-          }
-
           const previousIndex =
             (currentIndex - 1 + items.length) % items.length;
           navigateToIndex(previousIndex);
         }
 
         function navigateToNextPath() {
-          if (items.length === 0) {
-            return;
-          }
-
           const currentPath = pathAt(currentIndex);
 
           for (let i = currentIndex + 1; i < items.length; i++) {
@@ -343,10 +305,6 @@
         }
 
         function findPathStart(index) {
-          if (!isValidIndex(index)) {
-            return -1;
-          }
-
           const targetPath = pathAt(index);
           let start = index;
           while (start > 0 && pathAt(start - 1) === targetPath) {
@@ -356,10 +314,6 @@
         }
 
         function findPathEnd(index) {
-          if (!isValidIndex(index)) {
-            return -1;
-          }
-
           const targetPath = pathAt(index);
           let end = index;
           while (end < items.length - 1 && pathAt(end + 1) === targetPath) {
@@ -369,10 +323,6 @@
         }
 
         function navigateToPreviousPath() {
-          if (items.length === 0) {
-            return;
-          }
-
           const currentPath = pathAt(currentIndex);
 
           for (let i = currentIndex - 1; i >= 0; i--) {
@@ -391,26 +341,14 @@
         }
 
         function navigateToFirstInPath() {
-          if (items.length === 0) {
-            return;
-          }
-
           navigateToIndex(findPathStart(currentIndex));
         }
 
         function navigateToLastInPath() {
-          if (items.length === 0) {
-            return;
-          }
-
           navigateToIndex(findPathEnd(currentIndex));
         }
 
         function navigateToRandom() {
-          if (items.length === 0) {
-            return;
-          }
-
           if (randomPool.length === 0) {
             randomPool = createIndexPool(items.length);
           }
@@ -439,10 +377,6 @@
         }
 
         function toggleCurrentVideo() {
-          if (!currentItem) {
-            return;
-          }
-
           const { video } = itemMeta[currentIndex];
           if (!video) {
             return;
@@ -465,8 +399,8 @@
             const data = await response.json().catch(() => ({}));
 
             if (!response.ok || !data.ok) {
-              const errorMessage = data.error ? ": " + data.error : "";
-              alert(actionLabel + " failed" + errorMessage);
+              const detail = data.error || "HTTP " + response.status;
+              alert(actionLabel + " failed: " + detail);
               return null;
             }
 
@@ -477,19 +411,10 @@
           }
         }
 
-        function getCurrentFilename() {
-          return currentItem?.getAttribute("data-filename") || "";
-        }
-
         async function favoriteCurrent() {
-          const filename = getCurrentFilename();
-          if (!filename) {
-            return;
-          }
-
           await sendMediaActionRequest(
             // data-filename is already URL-encoded by the server
-            "/api/favorite?name=" + filename,
+            "/api/favorite?name=" + items[currentIndex].dataset.filename,
             "POST",
             "Favorite",
           );
@@ -498,15 +423,10 @@
         async function deleteCurrent() {
           // Capture the element: the current item and the indices may change
           // while the request is pending.
-          const item = currentItem;
-          const filename = getCurrentFilename();
-          if (!filename) {
-            return;
-          }
-
+          const item = items[currentIndex];
           const result = await sendMediaActionRequest(
             // data-filename is already URL-encoded by the server
-            "/api/delete?name=" + filename,
+            "/api/delete?name=" + item.dataset.filename,
             "DELETE",
             "Delete",
           );
@@ -530,8 +450,6 @@
           rebuildItemIndexMap();
 
           if (items.length === 0) {
-            // Otherwise favorite/delete keys would act on the removed item.
-            currentItem = null;
             document.body.innerHTML =
               '<p style="padding:2rem;color:#aaa">No media files remain.</p>';
             return;
@@ -542,7 +460,7 @@
           if (removedIndex < currentIndex) {
             currentIndex -= 1;
           }
-          setCurrentByIndex(Math.min(currentIndex, items.length - 1));
+          currentIndex = Math.min(currentIndex, items.length - 1);
 
           items[currentIndex].scrollIntoView({
             behavior: "auto",
@@ -557,7 +475,10 @@
         // Keyboard controls
         // -----------------------------------------------------------------
         document.addEventListener("keydown", (event) => {
+          // Leave modified keys to the browser; an empty gallery has nothing
+          // to act on.
           if (
+            items.length === 0 ||
             event.ctrlKey ||
             event.altKey ||
             event.metaKey ||
@@ -566,62 +487,52 @@
             return;
           }
 
-          const key = event.key.toLowerCase();
-
-          switch (key) {
+          switch (event.key.toLowerCase()) {
             case "f":
-              event.preventDefault();
               favoriteCurrent();
               break;
             case "x":
-              event.preventDefault();
               deleteCurrent();
               break;
             case "j":
-              event.preventDefault();
               navigateToNext();
               break;
             case "k":
-              event.preventDefault();
               navigateToPrevious();
               break;
             case "n":
-              event.preventDefault();
               navigateToRandom();
               break;
             case "b":
-              event.preventDefault();
               navigateBackward();
               break;
             case " ":
-              event.preventDefault();
               toggleCurrentVideo();
               break;
             case "m":
-              event.preventDefault();
               toggleUnmutedMode();
               break;
             case "h":
             case "pagedown":
-              event.preventDefault();
               navigateToNextPath();
               break;
             case "l":
             case "pageup":
-              event.preventDefault();
               navigateToPreviousPath();
               break;
             case "u":
             case "home":
-              event.preventDefault();
               navigateToFirstInPath();
               break;
             case "i":
             case "end":
-              event.preventDefault();
               navigateToLastInPath();
               break;
+            default:
+              return;
           }
+
+          event.preventDefault();
         });
       })();
     </script>
