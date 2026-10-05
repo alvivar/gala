@@ -51,12 +51,12 @@ def create_media_item_html(filename: str) -> str:
     if extension in VIDEO_EXTENSIONS:
         media_tag = (
             f'<video data-src="{quoted_src}" controls muted playsinline '
-            f'class="lazy-video" preload="none"></video>'
+            f'preload="none"></video>'
         )
     else:
         media_tag = (
             f'<a href="{quoted_src}" target="_blank" rel="noopener">'
-            f'<img data-src="{quoted_src}" alt="" class="lazy-image" />'
+            f'<img data-src="{quoted_src}" alt="" />'
             f"</a>"
         )
 

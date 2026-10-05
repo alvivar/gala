@@ -68,10 +68,6 @@
         text-decoration: none;
       }
 
-      .lazy-image,
-      .lazy-video {
-        background: #000;
-      }
     </style>
   </head>
   <body>
@@ -111,93 +107,6 @@
         // -----------------------------------------------------------------
         // Lazy loading helpers
         // -----------------------------------------------------------------
-        function loadImage(img) {
-          if (
-            img.classList.contains("loaded") ||
-            img.classList.contains("loading") ||
-            !img.dataset.src
-          ) {
-            return Promise.resolve();
-          }
-
-          return new Promise((resolve, reject) => {
-            img.classList.add("loading");
-
-            img.onload = () => {
-              img.classList.remove("loading");
-              img.classList.add("loaded");
-              img.onload = img.onerror = null;
-              resolve();
-            };
-
-            img.onerror = () => {
-              img.classList.remove("loading");
-              img.classList.add("error");
-              img.onload = img.onerror = null;
-              reject(new Error("Failed to load image"));
-            };
-
-            img.src = img.dataset.src;
-          });
-        }
-
-        function loadVideo(video) {
-          if (
-            video.classList.contains("loaded") ||
-            video.classList.contains("loading") ||
-            !video.dataset.src
-          ) {
-            return Promise.resolve();
-          }
-
-          return new Promise((resolve, reject) => {
-            video.classList.add("loading");
-
-            video.onloadeddata = () => {
-              video.classList.remove("loading");
-              video.classList.add("loaded");
-              video.onloadeddata = null;
-              video.onerror = null;
-              resolve();
-            };
-
-            video.onerror = () => {
-              video.classList.remove("loading");
-              video.classList.add("error");
-              video.onloadeddata = null;
-              video.onerror = null;
-              reject(new Error("Failed to load video"));
-            };
-
-            video.src = video.dataset.src;
-            video.load();
-          });
-        }
-
-        function autoplayVisibleVideo(video, index) {
-          if (!video) {
-            return;
-          }
-
-          applyVideoMuteState(video, index === currentIndex);
-
-          if (video.classList.contains("loaded")) {
-            video.play().catch(() => {});
-            return;
-          }
-
-          if (video.dataset.src) {
-            loadVideo(video)
-              .then(() => {
-                applyVideoMuteState(video, index === currentIndex);
-                if (index === currentIndex) {
-                  video.play().catch(() => {});
-                }
-              })
-              .catch(() => {});
-          }
-        }
-
         function buildItemMeta(item) {
           const filename = item.getAttribute("data-filename") || "";
           const sep = Math.max(
@@ -205,47 +114,41 @@
             filename.lastIndexOf("\\"),
           );
           return {
-            image: item.querySelector(".lazy-image"),
-            video: item.querySelector(".lazy-video"),
+            media: item.querySelector("img, video"),
+            video: item.querySelector("video"),
             path: sep > -1 ? filename.substring(0, sep) : "",
           };
         }
 
         function loadMediaAtIndex(index) {
-          if (!isValidIndex(index)) {
-            return;
-          }
-
-          const { image, video } = itemMeta[index];
-
-          if (image && !image.classList.contains("loaded")) {
-            loadImage(image).catch(() => {});
-          }
-
-          if (video && !video.classList.contains("loaded")) {
-            loadVideo(video).catch(() => {});
+          const { media } = itemMeta[index];
+          if (!media.hasAttribute("src")) {
+            media.src = media.dataset.src;
           }
         }
 
         function unloadMediaAtIndex(index) {
-          if (!isValidIndex(index)) {
+          const { media, video } = itemMeta[index];
+          if (!media.hasAttribute("src")) {
             return;
           }
 
-          const { image, video } = itemMeta[index];
-
-          if (image && image.src && image.dataset.src) {
-            image.onload = image.onerror = null;
-            image.src = "";
-            image.classList.remove("loaded", "loading");
-          }
-
-          if (video && video.src && video.dataset.src) {
-            video.pause();
-            video.src = "";
+          media.removeAttribute("src");
+          if (video) {
+            // Reloading without a source stops the video and frees its buffer.
             video.load();
-            video.classList.remove("loaded", "loading");
           }
+        }
+
+        // play() waits for the video to load. pause() and unloading reject a
+        // pending play() with AbortError, which is expected when navigating
+        // away; anything else (e.g. an unsupported format) is a real error.
+        function playVideo(video) {
+          video.play().catch((error) => {
+            if (error.name !== "AbortError") {
+              console.error(error);
+            }
+          });
         }
 
         function updateMediaWindow(centerIndex) {
@@ -263,18 +166,12 @@
             loadMediaAtIndex(i);
           }
 
-          if (keptStart === -1 || keptEnd === -1) {
-            keptStart = keepStart;
-            keptEnd = keepEnd;
-            return;
-          }
-
-          for (let i = keptStart; i <= Math.min(keepStart - 1, keptEnd); i++) {
-            unloadMediaAtIndex(i);
-          }
-
-          for (let i = Math.max(keepEnd + 1, keptStart); i <= keptEnd; i++) {
-            unloadMediaAtIndex(i);
+          if (keptStart !== -1) {
+            for (let i = keptStart; i <= keptEnd; i++) {
+              if (i < keepStart || i > keepEnd) {
+                unloadMediaAtIndex(i);
+              }
+            }
           }
 
           keptStart = keepStart;
@@ -371,14 +268,15 @@
                 applyVideoMuteState(previousVideo, false);
               }
 
-              autoplayVisibleVideo(video, index);
+              if (video) {
+                applyVideoMuteState(video, true);
+                playVideo(video);
+              }
               return;
             }
 
             if (video) {
-              if (video.classList.contains("loaded") && !video.paused) {
-                video.pause();
-              }
+              video.pause();
               applyVideoMuteState(video, false);
             }
           });
@@ -550,19 +448,9 @@
             return;
           }
 
-          if (!video.classList.contains("loaded") && video.dataset.src) {
-            loadVideo(video)
-              .then(() => {
-                applyVideoMuteState(video, true);
-                video.play().catch(() => {});
-              })
-              .catch(() => {});
-            return;
-          }
-
           if (video.paused) {
             applyVideoMuteState(video, true);
-            video.play().catch(() => {});
+            playVideo(video);
           } else {
             video.pause();
           }
