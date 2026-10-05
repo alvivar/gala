@@ -16,23 +16,17 @@ ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
 DELETED_DIR_NAME = "deleted"
 FAVORITES_DIR_NAME = "favorites"
 EXCLUDED_MEDIA_DIR_NAMES = {DELETED_DIR_NAME, FAVORITES_DIR_NAME}
-HISTORY_FILE = Path("history.txt")
-HTML_TEMPLATE_FILE = "gala.html"
-TEMPLATE_PATH = Path(__file__).with_name(HTML_TEMPLATE_FILE)
+HISTORY_FILE = Path(__file__).with_name("history.txt")
+TEMPLATE_PATH = Path(__file__).with_name("gala.html")
 HTML_TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 NO_MEDIA_HTML = '<p style="padding:2rem;color:#aaa">No media files found.</p>'
 
 
 def is_in_excluded_media_folder(relative_path: Path) -> bool:
-    return (
-        bool(relative_path.parts) and relative_path.parts[0] in EXCLUDED_MEDIA_DIR_NAMES
-    )
+    return relative_path.parts[0] in EXCLUDED_MEDIA_DIR_NAMES
 
 
 def list_media_files(base_dir: Path) -> list[str]:
-    if not base_dir.is_dir():
-        return []
-
     media_files: list[str] = []
     for dirpath, dirnames, filenames in os.walk(base_dir):
         current_dir = Path(dirpath)
@@ -79,28 +73,28 @@ def generate_gallery_html(files: list[str]) -> bytes:
     return HTML_TEMPLATE.replace("{items_html}", items_html).encode("utf-8")
 
 
-def save_path_to_history(path: str, history_file: Path = HISTORY_FILE) -> None:
+def save_path_to_history(path: str) -> None:
     try:
         existing_paths = [
             value
-            for value in history_file.read_text(encoding="utf-8").splitlines()
+            for value in HISTORY_FILE.read_text(encoding="utf-8").splitlines()
             if value.strip()
         ]
-    except OSError:
+    except FileNotFoundError:
         existing_paths = []
 
     updated_paths = [path] + [p for p in existing_paths if p != path]
 
     try:
-        history_file.write_text("\n".join(updated_paths) + "\n", encoding="utf-8")
-    except OSError:
-        pass
+        HISTORY_FILE.write_text("\n".join(updated_paths) + "\n", encoding="utf-8")
+    except OSError as error:
+        print(f"Warning: could not save history: {error}", file=sys.stderr)
 
 
 class GalleryHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, directory: str | None = None, **kwargs):
-        self.base_dir = Path(directory or Path.cwd()).resolve()
-        super().__init__(*args, directory=str(self.base_dir), **kwargs)
+    def __init__(self, *args, directory: str, **kwargs):
+        self.base_dir = Path(directory)
+        super().__init__(*args, directory=directory, **kwargs)
 
     def do_GET(self) -> None:
         request_path = urllib.parse.urlparse(self.path).path
@@ -138,45 +132,32 @@ class GalleryHandler(SimpleHTTPRequestHandler):
         self._send_response(200, "text/html; charset=utf-8", content)
 
     def _delete_file(self, filename: str) -> None:
-        resolved = self._resolve_supported_media_file(
-            filename,
-            "Only supported media files can be deleted",
-        )
+        resolved = self._resolve_supported_media_file(filename)
         if not resolved:
             return
 
         source_file, relative_path = resolved
         try:
-            destination = self._build_delete_destination(source_file, relative_path)
+            destination = self._build_delete_destination(relative_path)
             shutil.move(source_file, destination)
             self._send_json(200, {"ok": True})
-        except PermissionError:
-            self._send_json(403, {"ok": False, "error": "Permission denied"})
         except OSError as error:
             self._send_json(500, {"ok": False, "error": str(error)})
 
     def _favorite_file(self, filename: str) -> None:
-        resolved = self._resolve_supported_media_file(
-            filename,
-            "Only supported media files can be favorited",
-        )
+        resolved = self._resolve_supported_media_file(filename)
         if not resolved:
             return
 
         source_file, relative_path = resolved
         try:
             destination = self._build_favorite_destination(relative_path)
-            overwritten = destination.exists()
             shutil.copy2(source_file, destination)
-            self._send_json(200, {"ok": True, "overwritten": overwritten})
-        except PermissionError:
-            self._send_json(403, {"ok": False, "error": "Permission denied"})
+            self._send_json(200, {"ok": True})
         except OSError as error:
             self._send_json(500, {"ok": False, "error": str(error)})
 
-    def _resolve_supported_media_file(
-        self, filename: str, unsupported_media_error: str
-    ) -> tuple[Path, Path] | None:
+    def _resolve_supported_media_file(self, filename: str) -> tuple[Path, Path] | None:
         if not filename:
             self._send_json(400, {"ok": False, "error": "Missing filename"})
             return None
@@ -188,21 +169,21 @@ class GalleryHandler(SimpleHTTPRequestHandler):
             self._send_json(403, {"ok": False, "error": "Invalid file path"})
             return None
 
+        if not source_file.is_file():
+            self._send_json(404, {"ok": False, "error": "File not found"})
+            return None
+
         if is_in_excluded_media_folder(relative_path):
             self._send_json(403, {"ok": False, "error": "Invalid file path"})
             return None
 
-        if not source_file.exists() or not source_file.is_file():
-            self._send_json(404, {"ok": False, "error": "File not found"})
-            return None
-
         if source_file.suffix.lower() not in ALLOWED_EXTENSIONS:
-            self._send_json(400, {"ok": False, "error": unsupported_media_error})
+            self._send_json(400, {"ok": False, "error": "Unsupported media type"})
             return None
 
         return source_file, relative_path
 
-    def _build_delete_destination(self, source_file: Path, relative_path: Path) -> Path:
+    def _build_delete_destination(self, relative_path: Path) -> Path:
         deleted_dir = self.base_dir / DELETED_DIR_NAME
         destination = deleted_dir / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +191,7 @@ class GalleryHandler(SimpleHTTPRequestHandler):
         if not destination.exists():
             return destination
 
-        stem, suffix = source_file.stem, source_file.suffix
+        stem, suffix = destination.stem, destination.suffix
         n = 1
         while True:
             candidate = destination.parent / f"{stem}_{n}{suffix}"
@@ -276,10 +257,7 @@ def main() -> None:
     print(f"Serving {base_directory} at {server_url}")
 
     if not args.no_open:
-        try:
-            webbrowser.open(server_url)
-        except Exception:
-            pass
+        webbrowser.open(server_url)
 
     try:
         server.serve_forever()
