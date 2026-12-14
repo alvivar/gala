@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import urllib.parse
 import webbrowser
 from functools import partial
@@ -21,6 +22,9 @@ TEMPLATE_PATH = Path(__file__).with_name("gala.html")
 HTML_TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 NO_MEDIA_HTML = '<p style="padding:2rem;color:#aaa">No media files found.</p>'
 COPY_CHUNK_SIZE = 64 * 1024
+# Serializes choosing a free name in deleted/ and moving the file there,
+# so concurrent deletes cannot pick the same destination.
+DELETE_LOCK = threading.Lock()
 
 
 def is_in_excluded_media_folder(relative_path: Path) -> bool:
@@ -158,8 +162,9 @@ class GalleryHandler(SimpleHTTPRequestHandler):
 
         source_file, relative_path = resolved
         try:
-            destination = self._build_delete_destination(relative_path)
-            shutil.move(source_file, destination)
+            with DELETE_LOCK:
+                destination = self._build_delete_destination(relative_path)
+                shutil.move(source_file, destination)
         except OSError as error:
             self._send_json(500, {"ok": False, "error": str(error)})
             return
