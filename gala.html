@@ -78,7 +78,11 @@
         let itemIndexMap;
         let currentIndex = 0;
         let navigationHistory = [];
-        let randomPool = createIndexPool(items.length);
+        // Random cycles: the items not yet visited, across the gallery (n)
+        // and within the current folder (m). An empty pool starts a new
+        // cycle on the next press.
+        let randomPool = [];
+        let folderRandomPool = [];
         let unmutedMode = false;
 
         // Media window state
@@ -170,10 +174,6 @@
         // -----------------------------------------------------------------
         // Core state helpers
         // -----------------------------------------------------------------
-        function createIndexPool(length) {
-          return [...Array(length).keys()];
-        }
-
         // Drop removedIndex from a list of item indices and shift the
         // indices after it down by one.
         function withoutIndex(indices, removedIndex) {
@@ -209,6 +209,13 @@
           return itemMeta[index].path;
         }
 
+        // The folder cycle only lasts while the user stays in its folder.
+        function endFolderCycleIfFolderChanged(previousPath) {
+          if (pathAt(currentIndex) !== previousPath) {
+            folderRandomPool = [];
+          }
+        }
+
         // -----------------------------------------------------------------
         // Observer
         // -----------------------------------------------------------------
@@ -229,6 +236,7 @@
               if (index !== currentIndex) {
                 const previousIndex = currentIndex;
                 currentIndex = index;
+                endFolderCycleIfFolderChanged(pathAt(previousIndex));
                 updateMediaWindow(currentIndex);
 
                 const previousVideo = itemMeta[previousIndex].video;
@@ -337,26 +345,47 @@
           navigateToIndex(findPathEnd(currentIndex));
         }
 
-        // randomPool holds the items not yet visited in the current cycle.
-        // An item counts as visited once n is pressed on it, however it was
-        // reached.
-        function navigateToRandom() {
-          randomPool = randomPool.filter((index) => index !== currentIndex);
-          if (randomPool.length === 0) {
-            // Start a new cycle without repeating the current item.
-            randomPool = createIndexPool(items.length).filter(
-              (index) => index !== currentIndex,
-            );
+        // Returns the pool for the next random draw. The current item counts
+        // as visited once the cycle's key is pressed on it, however it was
+        // reached. When nothing is left, a new cycle starts with the indices
+        // from start to end, without repeating the current item.
+        function nextRandomPool(pool, start, end) {
+          const remaining = pool.filter((index) => index !== currentIndex);
+          if (remaining.length > 0) {
+            return remaining;
           }
 
+          const newCycle = [];
+          for (let i = start; i <= end; i++) {
+            if (i !== currentIndex) {
+              newCycle.push(i);
+            }
+          }
+          return newCycle;
+        }
+
+        function navigateToRandomIn(pool) {
           // A single item has nowhere else to go.
-          if (randomPool.length === 0) {
+          if (pool.length === 0) {
             return;
           }
 
-          const randomIndex = Math.floor(Math.random() * randomPool.length);
-          const targetIndex = randomPool[randomIndex];
-          navigateToIndex(targetIndex);
+          const randomIndex = Math.floor(Math.random() * pool.length);
+          navigateToIndex(pool[randomIndex]);
+        }
+
+        function navigateToRandom() {
+          randomPool = nextRandomPool(randomPool, 0, items.length - 1);
+          navigateToRandomIn(randomPool);
+        }
+
+        function navigateToRandomInFolder() {
+          folderRandomPool = nextRandomPool(
+            folderRandomPool,
+            findPathStart(currentIndex),
+            findPathEnd(currentIndex),
+          );
+          navigateToRandomIn(folderRandomPool);
         }
 
         function navigateBackward() {
@@ -456,9 +485,13 @@
           observer.unobserve(item);
           item.remove();
 
+          // Read before the arrays change.
+          const previousPath = pathAt(currentIndex);
+
           items.splice(removedIndex, 1);
           itemMeta.splice(removedIndex, 1);
           randomPool = withoutIndex(randomPool, removedIndex);
+          folderRandomPool = withoutIndex(folderRandomPool, removedIndex);
           navigationHistory = withoutIndex(navigationHistory, removedIndex);
           rebuildItemIndexMap();
 
@@ -474,6 +507,7 @@
             currentIndex -= 1;
           }
           currentIndex = Math.min(currentIndex, items.length - 1);
+          endFolderCycleIfFolderChanged(previousPath);
 
           items[currentIndex].scrollIntoView({
             behavior: "auto",
@@ -516,13 +550,16 @@
             case "n":
               navigateToRandom();
               break;
+            case "m":
+              navigateToRandomInFolder();
+              break;
             case "b":
               navigateBackward();
               break;
             case " ":
               toggleCurrentVideo();
               break;
-            case "m":
+            case "s":
               toggleUnmutedMode();
               break;
             case "h":

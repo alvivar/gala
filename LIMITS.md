@@ -70,11 +70,10 @@ Each item creates 2–3 DOM nodes plus metadata. Even though media is lazy-loade
 2. Parse all nodes into the DOM
 3. Build `items` array via `querySelectorAll`
 4. Build `itemMeta` (cached DOM refs + paths)
-5. Build `randomPool` (all indices)
-6. Build `itemIndexMap` (WeakMap)
-7. Register every item with `IntersectionObserver`
+5. Build `itemIndexMap` (WeakMap)
+6. Register every item with `IntersectionObserver`
 
-Steps 2–7 (DOM construction and script setup) are O(n) work on the main thread. The browser may paint parsed items before the script runs, so not all of this blocks first paint, but no media appears until the script has run: items only carry `data-src`, and the script sets `src`.
+Steps 2–6 (DOM construction and script setup) are O(n) work on the main thread. The browser may paint parsed items before the script runs, so not all of this blocks first paint, but no media appears until the script has run: items only carry `data-src`, and the script sets `src`.
 
 ### 5. Chromium scroll-height ceiling
 
@@ -101,7 +100,8 @@ Observing thousands of elements adds browser bookkeeping. The callback does cons
 | Path navigation (`navigateToNextPath`, etc.)                      | O(n)                          | Keypress           |
 | Random nav: filter current out of `randomPool`                    | O(pool size)                  | Random nav         |
 | Random nav: refill `randomPool` at a new cycle                    | O(n)                          | Random nav         |
-| Deletion: splice arrays + rebuild WeakMap + remap `randomPool`    | O(n)                          | Delete             |
+| Folder random nav: bounds + filter/refill `folderRandomPool`      | O(folder size)                | Folder random nav  |
+| Deletion: splice arrays + rebuild WeakMap + remap random pools    | O(n)                          | Delete             |
 | Deletion: remap `navigationHistory`                               | O(history length)             | Delete             |
 | `navigationHistory`                                               | No size cap                   | Recorded jumps     |
 

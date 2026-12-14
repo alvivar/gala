@@ -8,8 +8,8 @@ A simple, dependency-free Python server that creates a fullscreen web gallery fo
 - **Fullscreen viewer** with vertical scroll-snap (one item per screen)
 - **Lazy loading + unloading** for better memory/performance on large galleries
 - **Autoplay video in view** and pause when out of view
-- **Keyboard-first navigation** (next/prev, random, back, path navigation)
-- **Audio mode toggle** with `m` (unmuted mode keeps only the current/visible video audible)
+- **Keyboard-first navigation** (next/prev, random across the gallery or within the current folder, back, path navigation)
+- **Audio mode toggle** with `s` (unmuted mode keeps only the current/visible video audible)
 - **Favorites flow**: copy current media file into a local `favorites/` folder (original kept untouched)
 - **Safe delete flow**: moving files into a local `deleted/` folder (not immediate permanent removal)
 
@@ -75,6 +75,7 @@ You can customize these via:
 - `j` → next item
 - `k` → previous item
 - `n` → random item not yet visited in the current cycle (see below)
+- `m` → random item in the current folder group not yet visited in the folder cycle (see below)
 - `b` → back to previous visited item
 
 ### Folder group navigation
@@ -87,7 +88,7 @@ You can customize these via:
 ### Playback, favorites, and delete
 
 - `Space` → play/pause current video
-- `m` → toggle audio mode for the current video (unmuted/muted)
+- `s` → toggle audio mode for the current video (unmuted/muted)
 - `f` → copy current media file to `favorites/` (overwrites existing favorite copy)
 - `x` → move current file to `deleted/`
 
@@ -107,6 +108,10 @@ Each folder's files form one contiguous group. Subfolders are separate groups, s
 ### Random navigation
 
 `n` jumps to a random item that has not been visited in the current cycle. An item counts as visited once `n` is pressed on it, however it was reached. When every item has been visited, a new cycle starts that never begins with the current item, so `n` always moves when there are at least two items. With a single item, `n` does nothing.
+
+`m` works the same way within the current folder group: its images and videos, without subfolders (files directly in the served directory form a group too). It keeps its own cycle, separate from the `n` cycle: pressing `m` on an item does not count it as visited for `n`, and the other way round. With a single item in the folder, `m` does nothing.
+
+Only the current folder's cycle is kept. Leaving the folder in any way (scrolling, other keys, or a delete that moves to another folder) discards it, so coming back starts a new folder cycle. Moving within the folder keeps it. Both random keys add to the same back history as other jumps, so `b` returns from either.
 
 ### Excluded folders
 
