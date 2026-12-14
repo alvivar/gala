@@ -20,15 +20,20 @@ HISTORY_FILE = Path(__file__).with_name("history.txt")
 TEMPLATE_PATH = Path(__file__).with_name("gala.html")
 HTML_TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 NO_MEDIA_HTML = '<p style="padding:2rem;color:#aaa">No media files found.</p>'
+COPY_CHUNK_SIZE = 64 * 1024
 
 
 def is_in_excluded_media_folder(relative_path: Path) -> bool:
     return relative_path.parts[0] in EXCLUDED_MEDIA_DIR_NAMES
 
 
+def warn_scan_error(error: OSError) -> None:
+    print(f"Warning: could not scan directory: {error}", file=sys.stderr)
+
+
 def list_media_files(base_dir: Path) -> list[str]:
     media_files: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(base_dir):
+    for dirpath, dirnames, filenames in os.walk(base_dir, onerror=warn_scan_error):
         current_dir = Path(dirpath)
         if current_dir == base_dir:
             dirnames[:] = [
@@ -104,6 +109,21 @@ class GalleryHandler(SimpleHTTPRequestHandler):
 
         super().do_GET()
 
+    def copyfile(self, source, outputfile) -> None:
+        # Copy manually so file read failures can be told apart from
+        # connection failures, which still propagate from write().
+        while True:
+            try:
+                chunk = source.read(COPY_CHUNK_SIZE)
+            except OSError as error:
+                # Headers are already sent, so just drop the connection.
+                self.log_error("Failed to read %s: %s", self.path, error)
+                self.close_connection = True
+                return
+            if not chunk:
+                return
+            outputfile.write(chunk)
+
     def do_DELETE(self) -> None:
         parsed_url = urllib.parse.urlparse(self.path)
         if parsed_url.path != "/api/delete":
@@ -140,9 +160,11 @@ class GalleryHandler(SimpleHTTPRequestHandler):
         try:
             destination = self._build_delete_destination(relative_path)
             shutil.move(source_file, destination)
-            self._send_json(200, {"ok": True})
         except OSError as error:
             self._send_json(500, {"ok": False, "error": str(error)})
+            return
+
+        self._send_json(200, {"ok": True})
 
     def _favorite_file(self, filename: str) -> None:
         resolved = self._resolve_supported_media_file(filename)
@@ -153,9 +175,11 @@ class GalleryHandler(SimpleHTTPRequestHandler):
         try:
             destination = self._build_favorite_destination(relative_path)
             shutil.copy2(source_file, destination)
-            self._send_json(200, {"ok": True})
         except OSError as error:
             self._send_json(500, {"ok": False, "error": str(error)})
+            return
+
+        self._send_json(200, {"ok": True})
 
     def _resolve_supported_media_file(self, filename: str) -> tuple[Path, Path] | None:
         if not filename:
@@ -256,8 +280,8 @@ def main() -> None:
 
     print(f"Serving {base_directory} at {server_url}")
 
-    if not args.no_open:
-        webbrowser.open(server_url)
+    if not args.no_open and not webbrowser.open(server_url):
+        print(f"Warning: could not open a browser for {server_url}", file=sys.stderr)
 
     try:
         server.serve_forever()
