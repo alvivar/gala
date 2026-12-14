@@ -74,15 +74,15 @@ You can customize these via:
 
 - `j` → next item
 - `k` → previous item
-- `n` → random unviewed item (cycles through all before resetting)
+- `n` → random item not yet visited in the current cycle (see below)
 - `b` → back to previous visited item
 
-### Path/group navigation
+### Folder group navigation
 
-- `h` or `PageDown` → next path/group
-- `l` or `PageUp` → previous path/group
-- `u` or `Home` → first item in current path/group
-- `i` or `End` → last item in current path/group
+- `h` or `PageDown` → first item of the next folder group (wraps around)
+- `l` or `PageUp` → first item of the previous folder group (wraps around)
+- `u` or `Home` → first item in the current folder group
+- `i` or `End` → last item in the current folder group
 
 ### Playback, favorites, and delete
 
@@ -96,7 +96,21 @@ Notes:
 - Clicking an image opens it in a new tab.
 - In unmuted mode, only the current/visible video has sound; other videos remain muted.
 - Browsers may still block unmuted autoplay depending on autoplay policy.
-- Files under `deleted/` and `favorites/` are excluded from gallery listing.
+- A failed favorite or delete shows an alert with the reason; a failed delete keeps the item in the gallery.
+
+### Order and folder groups
+
+Items are sorted by folder, then by filename. Files directly in the served directory come first, and each subfolder follows its parent folder's own files. Names are compared by character code, so the order is case-sensitive (uppercase before lowercase).
+
+Each folder's files form one contiguous group. Subfolders are separate groups, so group navigation steps from a folder to its subfolders and back out.
+
+### Random navigation
+
+`n` jumps to a random item that has not been visited in the current cycle. An item counts as visited once `n` is pressed on it, however it was reached. When every item has been visited, a new cycle starts that never begins with the current item, so `n` always moves when there are at least two items. With a single item, `n` does nothing.
+
+### Excluded folders
+
+The gallery leaves out the top-level `deleted/` and `favorites/` folders of the served directory. On Windows the names match case-insensitively (`Favorites/` is excluded too); elsewhere they are case-sensitive. Folders with the same names deeper in the tree are ordinary folders and are listed. The favorite and delete actions reject files in the excluded folders.
 
 ---
 
@@ -106,7 +120,8 @@ Available while the server is running (paths are relative to served directory):
 
 - `GET /` → gallery HTML page
 - `POST /api/favorite?name=RELATIVE_PATH` → copy supported media to `favorites/` (overwrite if present)
-- `DELETE /api/delete?name=RELATIVE_PATH` → move file to `deleted/`
+- `DELETE /api/delete?name=RELATIVE_PATH` → move supported media to `deleted/`
+- `GET /OTHER_PATH` → any file or directory listing under the served directory (see [Safety and security](#safety-and-security))
 
 ### Examples
 
@@ -118,16 +133,10 @@ curl -X POST "http://127.0.0.1:8000/api/favorite?name=subdir%2Fphoto.jpg"
 curl -X DELETE "http://127.0.0.1:8000/api/delete?name=subdir%2Fphoto.jpg"
 ```
 
-Success response:
+Success response (both actions):
 
 ```json
 { "ok": true }
-```
-
-Favorite responses also include an overwrite hint:
-
-```json
-{ "ok": true, "overwritten": false }
 ```
 
 Error response shape:
@@ -136,11 +145,14 @@ Error response shape:
 { "ok": false, "error": "..." }
 ```
 
-Common statuses:
+Statuses:
 
-- `400` missing filename / invalid media target (e.g., non-media)
-- `403` invalid path or permission denied
-- `404` file not found
+- `400` missing filename, or not a supported media type (e.g. `.txt`)
+- `403` path outside the served directory, or inside an excluded top-level `deleted/` or `favorites/` folder
+- `404` file not found (missing, or not a regular file)
+- `500` the copy or move failed (e.g. permission denied); `error` holds the system message
+
+`POST` or `DELETE` to any other path (including the wrong method for an action) returns a plain HTML `404`, not JSON.
 
 ---
 
@@ -157,7 +169,7 @@ If destination already exists, it is overwritten.
 
 ## Delete behavior
 
-Deletes are implemented as a move operation for supported media files (outside `deleted/` and `favorites/`):
+Deletes are implemented as a move operation for supported media files (outside the excluded top-level `deleted/` and `favorites/` folders):
 
 - Source: `<base_dir>/<relative_path>`
 - Destination: `<base_dir>/deleted/<relative_path>`
@@ -171,8 +183,9 @@ If destination exists, a suffix is added:
 ## Safety and security
 
 - **No authentication**: anyone with access to the server can favorite (copy) and delete (move) files.
+- **Everything under the served directory is readable**: besides the gallery, the server serves any file by URL, not only supported media. That includes other file types, files in `deleted/` and `favorites/`, and directory listings for folders (e.g. `/deleted/`).
 - **Default is local-only** (`127.0.0.1`), which is safer.
-- If using `0.0.0.0`, only do so on trusted networks.
+- With `--host 0.0.0.0`, anyone who can reach the port can browse, download, favorite and delete. Only do so on trusted networks, and only for directories whose whole content you are willing to share.
 
 ---
 
@@ -180,4 +193,5 @@ If destination exists, a suffix is added:
 
 - Backend logic: `gala.py`
 - Frontend template and client behavior: `gala.html`
-- Last-used non-default directories are stored in `history.txt` (best-effort)
+- When a `DIRECTORY` argument other than `.` is given, its absolute path is saved at the top of `history.txt` next to `gala.py` (most recent first, without duplicates). A failed write prints a warning and the server still starts.
+- Warnings go to stderr: folders that cannot be scanned (skipped, the rest is listed), files that fail to read while being served, and a browser that cannot be opened.
