@@ -16,7 +16,8 @@ VIDEO_EXTENSIONS = {".webm", ".mp4"}
 ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
 DELETED_DIR_NAME = "deleted"
 FAVORITES_DIR_NAME = "favorites"
-EXCLUDED_MEDIA_DIR_NAMES = {DELETED_DIR_NAME, FAVORITES_DIR_NAME}
+# Path equality follows the platform: case-insensitive on Windows only.
+EXCLUDED_MEDIA_DIRS = {Path(DELETED_DIR_NAME), Path(FAVORITES_DIR_NAME)}
 HISTORY_FILE = Path(__file__).with_name("history.txt")
 TEMPLATE_PATH = Path(__file__).with_name("gala.html")
 HTML_TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -28,7 +29,7 @@ DELETE_LOCK = threading.Lock()
 
 
 def is_in_excluded_media_folder(relative_path: Path) -> bool:
-    return relative_path.parts[0] in EXCLUDED_MEDIA_DIR_NAMES
+    return Path(relative_path.parts[0]) in EXCLUDED_MEDIA_DIRS
 
 
 def warn_scan_error(error: OSError) -> None:
@@ -36,21 +37,25 @@ def warn_scan_error(error: OSError) -> None:
 
 
 def list_media_files(base_dir: Path) -> list[str]:
-    media_files: list[str] = []
+    media_files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(base_dir, onerror=warn_scan_error):
         current_dir = Path(dirpath)
         if current_dir == base_dir:
             dirnames[:] = [
-                name for name in dirnames if name not in EXCLUDED_MEDIA_DIR_NAMES
+                name for name in dirnames if Path(name) not in EXCLUDED_MEDIA_DIRS
             ]
         relative_dir = current_dir.relative_to(base_dir)
         media_files.extend(
-            (relative_dir / name).as_posix()
+            relative_dir / name
             for name in filenames
             if Path(name).suffix.lower() in ALLOWED_EXTENSIONS
         )
 
-    return sorted(media_files)
+    # Sort by directory first so each directory's files stay contiguous for
+    # the client's group navigation; root files have no parent parts and
+    # come first.
+    media_files.sort(key=lambda path: (path.parent.parts, path.name))
+    return [path.as_posix() for path in media_files]
 
 
 def create_media_item_html(filename: str) -> str:
