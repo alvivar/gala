@@ -49,8 +49,6 @@
         display: block;
         max-width: 100vw;
         max-height: 100vh;
-        width: auto;
-        height: auto;
         object-fit: contain;
         background: #000;
       }
@@ -61,8 +59,6 @@
         height: 100%;
         align-items: center;
         justify-content: center;
-        color: inherit;
-        text-decoration: none;
       }
     </style>
   </head>
@@ -74,15 +70,12 @@
         const LOAD_RADIUS = 2;
         const KEEP_RADIUS = 5;
         const VISIBILITY_RATIO = 0.6;
-        // intersectionRatio can be reported slightly below the threshold that
-        // fired (e.g. 0.599 for 0.6), so allow a small margin.
-        const VISIBILITY_TOLERANCE = 0.01;
         const OBSERVER_THRESHOLDS = [0, VISIBILITY_RATIO, 1];
 
         // State
-        let items = Array.from(document.querySelectorAll(".item"));
-        let itemMeta = items.map(buildItemMeta);
-        let itemIndexMap = new WeakMap();
+        const items = Array.from(document.querySelectorAll(".item"));
+        const itemMeta = items.map(buildItemMeta);
+        let itemIndexMap;
         let currentIndex = 0;
         let navigationHistory = [];
         let randomPool = createIndexPool(items.length);
@@ -108,9 +101,10 @@
         function buildItemMeta(item) {
           const filename = item.getAttribute("data-filename");
           const sep = filename.lastIndexOf("/");
+          const media = item.querySelector("img, video");
           return {
-            media: item.querySelector("img, video"),
-            video: item.querySelector("video"),
+            media,
+            video: media instanceof HTMLVideoElement ? media : null,
             path: sep > -1 ? filename.substring(0, sep) : "",
           };
         }
@@ -205,15 +199,10 @@
           video.muted = !(unmutedMode && isCurrentItem);
         }
 
-        function applyMuteModeToAllVideos() {
-          itemMeta.forEach((meta, index) => {
-            applyVideoMuteState(meta.video, index === currentIndex);
-          });
-        }
-
+        // Other videos are already muted when they stop being current.
         function toggleUnmutedMode() {
           unmutedMode = !unmutedMode;
-          applyMuteModeToAllVideos();
+          applyVideoMuteState(itemMeta[currentIndex].video, true);
         }
 
         function pathAt(index) {
@@ -233,8 +222,8 @@
             }
 
             const { video } = itemMeta[index];
-            const isVisible =
-              entry.intersectionRatio > VISIBILITY_RATIO - VISIBILITY_TOLERANCE;
+            // Same comparison the observer uses to cross a threshold.
+            const isVisible = entry.intersectionRatio >= VISIBILITY_RATIO;
 
             if (isVisible) {
               if (index !== currentIndex) {
@@ -242,7 +231,7 @@
                 currentIndex = index;
                 updateMediaWindow(currentIndex);
 
-                const previousVideo = itemMeta[previousIndex]?.video;
+                const previousVideo = itemMeta[previousIndex].video;
                 applyVideoMuteState(previousVideo, false);
               }
 
