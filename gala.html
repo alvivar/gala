@@ -348,16 +348,19 @@
           navigateToIndex(findPathEnd(currentIndex));
         }
 
+        // randomPool holds the items not yet visited in the current cycle.
+        // An item counts as visited once n is pressed on it, however it was
+        // reached.
         function navigateToRandom() {
+          randomPool = randomPool.filter((index) => index !== currentIndex);
           if (randomPool.length === 0) {
-            randomPool = createIndexPool(items.length);
+            // Start a new cycle without repeating the current item.
+            randomPool = createIndexPool(items.length).filter(
+              (index) => index !== currentIndex,
+            );
           }
 
-          const currentInPool = randomPool.indexOf(currentIndex);
-          if (currentInPool !== -1) {
-            randomPool.splice(currentInPool, 1);
-          }
-
+          // A single item has nowhere else to go.
           if (randomPool.length === 0) {
             return;
           }
@@ -394,21 +397,41 @@
         // Favorites + deletion
         // -----------------------------------------------------------------
         async function sendMediaActionRequest(path, method, actionLabel) {
-          try {
-            const response = await fetch(path, { method });
-            const data = await response.json().catch(() => ({}));
-
-            if (!response.ok || !data.ok) {
-              const detail = data.error || "HTTP " + response.status;
-              alert(actionLabel + " failed: " + detail);
-              return null;
-            }
-
-            return data;
-          } catch (error) {
-            alert(actionLabel + " failed: " + error);
+          function fail(detail) {
+            alert(actionLabel + " failed: " + detail);
             return null;
           }
+
+          let response;
+          try {
+            response = await fetch(path, { method });
+          } catch (error) {
+            return fail(error);
+          }
+
+          let data;
+          try {
+            data = await response.json();
+          } catch (error) {
+            // Error pages (e.g. a proxy's HTML) are not JSON, so their status
+            // is the useful detail. A success must be valid JSON.
+            return fail(
+              response.ok
+                ? "invalid response: " + error
+                : "HTTP " + response.status,
+            );
+          }
+
+          // Only an explicit ok: true is a success; anything else, including
+          // a non-object body, is a failure.
+          if (response.ok && data?.ok === true) {
+            return data;
+          }
+
+          return fail(
+            data?.error ||
+              (response.ok ? "unexpected response" : "HTTP " + response.status),
+          );
         }
 
         async function favoriteCurrent() {
