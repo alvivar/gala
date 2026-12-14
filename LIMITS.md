@@ -105,7 +105,7 @@ Observing thousands of elements adds browser bookkeeping. The callback does cons
 | Deletion: remap `navigationHistory`                               | O(history length)             | Delete             |
 | `navigationHistory`                                               | No size cap                   | Recorded jumps     |
 
-These are cold-path (user-triggered) and secondary to the DOM/startup costs above. Acceptable for thousands but increasingly sluggish at scale. The history has no size cap: every keyboard jump to a different item except `b` adds an entry, `b` removes one, and a delete drops the deleted item's entries. Deletion cost therefore depends on the current history length as well as on gallery size.
+These are cold-path (user-triggered) and secondary to the DOM/startup costs above. Acceptable for thousands but increasingly sluggish at scale. The history has no size cap: every keyboard jump to a different item except `b` adds an entry, `b` removes entries up to and including the first one that differs from the current item, and a delete drops the deleted item's entries. Deletion cost therefore depends on the current history length as well as on gallery size.
 
 ### 8. Media windowing is well-designed
 

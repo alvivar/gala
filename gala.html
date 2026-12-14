@@ -360,12 +360,13 @@
         }
 
         function navigateBackward() {
-          if (navigationHistory.length === 0) {
-            return;
+          while (navigationHistory.length > 0) {
+            const previousIndex = navigationHistory.pop();
+            if (previousIndex !== currentIndex) {
+              navigateToIndex(previousIndex, false);
+              return;
+            }
           }
-
-          const previousIndex = navigationHistory.pop();
-          navigateToIndex(previousIndex, false);
         }
 
         function toggleCurrentVideo() {
